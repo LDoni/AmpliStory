@@ -1,0 +1,10 @@
+#!/usr/bin/env Rscript
+
+script_dir <- dirname(normalizePath(sub("^--file=", "", commandArgs(FALSE)[grep("^--file=", commandArgs(FALSE))][1])))
+options(amplistory_root = script_dir)
+r_files <- sort(list.files(file.path(script_dir, "R"), pattern = "\\.[Rr]$", full.names = TRUE))
+for (path in r_files) {
+  source(path, chdir = FALSE)
+}
+
+amplistory_main(commandArgs(trailingOnly = TRUE))

@@ -1,0 +1,19 @@
+Package: AmpliStory
+Title: Narrative QC and Biostatistical Reporting for Phyloseq Objects
+Version: 0.0.1
+Authors@R: person(given = "L.", family = "Doni", role = c("aut", "cre"), email = "placeholder@example.org")
+Description: Generates readable HTML reports from phyloseq objects and sample metadata, with sample-level QC flags, abundance summaries, general composition patterns, and basic batch or control diagnostics.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.2
+Imports:
+    ggplot2,
+    knitr,
+    phyloseq,
+    rmarkdown,
+    stats,
+    utils,
+    vegan
+Suggests:
+    testthat
