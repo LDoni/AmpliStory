@@ -23,7 +23,7 @@ detect_sample_column <- function(metadata, sample_column = NULL) {
     return(sample_column)
   }
 
-  candidates <- c("SampleID", "sample_id", "sample", "Sample", "sample_name")
+  candidates <- c("SampleID", "sample_id", "sample", "Sample", "sample_name", "#SampleID")
   match <- candidates[candidates %in% colnames(metadata)]
   if (length(match) > 0) {
     return(match[[1]])
@@ -32,20 +32,50 @@ detect_sample_column <- function(metadata, sample_column = NULL) {
   colnames(metadata)[[1]]
 }
 
-read_amplistory_inputs <- function(phyloseq_path, metadata_path, sample_column = NULL) {
-  ps <- readRDS(phyloseq_path)
-  if (!inherits(ps, "phyloseq")) {
-    stop("The provided RDS file does not contain a phyloseq object.", call. = FALSE)
+normalize_metadata <- function(metadata, sample_column = NULL) {
+  if (nrow(metadata) == 0) {
+    stop("Metadata table is empty.", call. = FALSE)
   }
 
-  metadata <- read_metadata_table(metadata_path)
   sample_column <- detect_sample_column(metadata, sample_column)
   metadata[[sample_column]] <- as.character(metadata[[sample_column]])
   rownames(metadata) <- metadata[[sample_column]]
 
   list(
-    phyloseq = ps,
     metadata = metadata,
+    sample_column = sample_column
+  )
+}
+
+metadata_from_phyloseq <- function(ps) {
+  md <- as.data.frame(phyloseq::sample_data(ps), stringsAsFactors = FALSE)
+  md$sample_id <- phyloseq::sample_names(ps)
+  md <- md[, c("sample_id", setdiff(colnames(md), "sample_id")), drop = FALSE]
+  rownames(md) <- md$sample_id
+  md
+}
+
+blank_metadata_from_phyloseq <- function(ps) {
+  sample_ids <- as.character(phyloseq::sample_names(ps))
+  md <- data.frame(sample_id = sample_ids, stringsAsFactors = FALSE)
+  rownames(md) <- md$sample_id
+  md
+}
+
+read_amplistory_inputs <- function(input_type = "auto",
+                                   phyloseq_path = NULL,
+                                   feature_table_path = NULL,
+                                   taxonomy_path = NULL,
+                                   tree_path = NULL,
+                                   metadata_path = NULL,
+                                   sample_column = NULL) {
+  import_amplistory_inputs(
+    input_type = input_type,
+    phyloseq_path = phyloseq_path,
+    feature_table_path = feature_table_path,
+    taxonomy_path = taxonomy_path,
+    tree_path = tree_path,
+    metadata_path = metadata_path,
     sample_column = sample_column
   )
 }

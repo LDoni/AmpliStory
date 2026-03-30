@@ -72,13 +72,13 @@ detect_qc_flags <- function(metrics,
       data.frame(
         sample_id = low_depth_samples,
         severity = "warning",
-        message = paste("Il campione", low_depth_samples, "ha profondita insufficiente per confronti robusti."),
+        message = paste("Sample", low_depth_samples, "has insufficient sequencing depth for robust comparisons."),
         stringsAsFactors = FALSE
       )
     )
     narratives <- c(
       narratives,
-      sprintf("%d campioni hanno profondita inferiore alla soglia operativa di %.0f reads.", length(low_depth_samples), low_depth_threshold)
+      sprintf("%d samples fall below the operational depth threshold of %.0f reads.", length(low_depth_samples), low_depth_threshold)
     )
   }
 
@@ -86,7 +86,7 @@ detect_qc_flags <- function(metrics,
   if (length(dominance_samples) > 0) {
     narratives <- c(
       narratives,
-      sprintf("La diversity osservata e dominata da pochi taxa molto abbondanti in %d campioni.", length(dominance_samples))
+      sprintf("Observed diversity is strongly dominated by a few highly abundant taxa in %d samples.", length(dominance_samples))
     )
   }
 
@@ -100,13 +100,13 @@ detect_qc_flags <- function(metrics,
         data.frame(
           sample_id = outliers,
           severity = "warning",
-          message = paste("Il campione", outliers, "mostra una ricchezza atipica rispetto al dataset."),
+          message = paste("Sample", outliers, "shows atypical observed richness relative to the dataset."),
           stringsAsFactors = FALSE
         )
       )
       narratives <- c(
         narratives,
-        sprintf("Sono presenti campioni outlier per ricchezza osservata: %s.", paste(outliers, collapse = ", "))
+        sprintf("Richness outliers are present: %s.", paste(outliers, collapse = ", "))
       )
     }
   }
@@ -121,33 +121,37 @@ detect_qc_flags <- function(metrics,
         data.frame(
           sample_id = flagged_neg,
           severity = "critical",
-          message = paste("Probabile contaminazione o carry-over nel controllo negativo", flagged_neg),
+          message = paste("Negative control", flagged_neg, "shows a signal incompatible with a clean blank."),
           stringsAsFactors = FALSE
         )
       )
       narratives <- c(
         narratives,
-        "Probabile contaminazione o index hopping nei controlli negativi."
+        "Negative controls show a signal compatible with contamination, carry-over, or index hopping."
       )
     }
   }
 
   if (!is.null(batch_column) && batch_column %in% colnames(metadata)) {
-    batch_values <- metadata[metrics$sample_id, batch_column]
-    batch_means <- stats::aggregate(metrics$reads, list(batch = batch_values), mean)
-    if (nrow(batch_means) >= 2) {
-      spread <- max(batch_means$x) / max(1, min(batch_means$x))
-      if (is.finite(spread) && spread >= 2) {
-        narratives <- c(
-          narratives,
-          sprintf("Il batch %s mostra uno shift compatibile con effetto tecnico.", as.character(batch_means$batch[which.max(batch_means$x)]))
-        )
+    idx <- match(metrics$sample_id, rownames(metadata))
+    batch_values <- as.character(metadata[idx, batch_column, drop = TRUE])
+    valid <- !is.na(batch_values) & batch_values != ""
+    if (sum(valid) >= 2) {
+      batch_means <- stats::aggregate(metrics$reads[valid], list(batch = batch_values[valid]), mean)
+      if (nrow(batch_means) >= 2) {
+        spread <- max(batch_means$x) / max(1, min(batch_means$x))
+        if (is.finite(spread) && spread >= 2) {
+          narratives <- c(
+            narratives,
+            sprintf("Batch %s shows a shift compatible with a technical effect.", as.character(batch_means$batch[which.max(batch_means$x)]))
+          )
+        }
       }
     }
   }
 
   if (length(narratives) == 0) {
-    narratives <- "Il dataset appare complessivamente coerente e senza anomalie QC dominanti nelle euristiche dell'MVP."
+    narratives <- "The dataset looks broadly coherent under the current QC heuristics, with no dominant red flags."
   }
 
   list(

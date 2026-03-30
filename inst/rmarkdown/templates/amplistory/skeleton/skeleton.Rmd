@@ -4,7 +4,7 @@ output:
   html_document:
     toc: true
     toc_float: true
-    theme: null
+    theme: cosmo
 params:
   phyloseq_obj: NULL
   metadata: NULL
@@ -14,6 +14,14 @@ params:
   sample_column: NULL
   batch_column: NULL
   group_column: NULL
+  alpha_color_column: NULL
+  beta_color_column: NULL
+  composition_color_column: NULL
+  composition_rank: NULL
+  palette: NULL
+  plot_dir: NULL
+  sample_filter_column: NULL
+  sample_filter_values: NULL
   dropped_phyloseq: NULL
   dropped_metadata: NULL
 ---
@@ -22,6 +30,9 @@ params:
 library(ggplot2)
 library(knitr)
 library(phyloseq)
+library(plotly)
+library(RColorBrewer)
+library(viridisLite)
 library(vegan)
 
 ps <- params$phyloseq_obj
@@ -29,16 +40,56 @@ metadata <- params$metadata
 metrics <- params$metrics
 qc <- params$qc
 top_taxa <- params$top_taxa
-group_column <- params$group_column
 batch_column <- params$batch_column
+alpha_color_column <- params$alpha_color_column
+beta_color_column <- params$beta_color_column
+composition_color_column <- params$composition_color_column
+composition_rank <- params$composition_rank
+palette_name <- params$palette
+plot_dir <- params$plot_dir
 
 counts <- as(otu_table(ps), "matrix")
 if (taxa_are_rows(ps)) {
   counts <- t(counts)
 }
-
 rel <- sweep(counts, 1, rowSums(counts), "/", check.margin = FALSE)
 rel[!is.finite(rel)] <- 0
+
+resolve_palette <- function(name, n) {
+  n <- max(1, n)
+  if (name %in% c("viridis", "magma", "plasma", "inferno")) {
+    fn <- get(name, asNamespace("viridisLite"))
+    return(fn(n))
+  }
+  if (name %in% rownames(RColorBrewer::brewer.pal.info)) {
+    max_n <- RColorBrewer::brewer.pal.info[name, "maxcolors"]
+    base_cols <- RColorBrewer::brewer.pal(min(max_n, max(3, min(n, max_n))), name)
+    if (n <= length(base_cols)) {
+      return(base_cols[seq_len(n)])
+    }
+    return(grDevices::colorRampPalette(base_cols)(n))
+  }
+  viridisLite::viridis(n)
+}
+
+save_plot_png <- function(plot_obj, filename, width = 10, height = 5) {
+  filepath <- file.path(plot_dir, filename)
+  ggplot2::ggsave(filepath, plot = plot_obj, width = width, height = height, dpi = 150)
+  filepath
+}
+
+plot_link <- function(filepath, label) {
+  rel <- file.path(basename(plot_dir), basename(filepath))
+  sprintf("<a href='%s' download>%s</a>", rel, label)
+}
+
+safe_col <- function(df, colname) {
+  !is.null(colname) && colname %in% colnames(df)
+}
+
+plot_metrics <- metrics
+extra_metric_cols <- setdiff(colnames(metadata), colnames(plot_metrics))
+plot_metrics <- cbind(plot_metrics, metadata[match(plot_metrics$sample_id, rownames(metadata)), extra_metric_cols, drop = FALSE])
 
 ordination_df <- NULL
 if (nrow(rel) >= 3 && ncol(rel) >= 2) {
@@ -50,14 +101,58 @@ if (nrow(rel) >= 3 && ncol(rel) >= 2) {
     Axis2 = ord$points[, 2],
     stringsAsFactors = FALSE
   )
-  ordination_df <- cbind(ordination_df, metadata[ordination_df$sample_id, , drop = FALSE])
+  extra_md <- metadata[ordination_df$sample_id, setdiff(colnames(metadata), "sample_id"), drop = FALSE]
+  ordination_df <- cbind(ordination_df, extra_md)
+}
+
+composition_df <- NULL
+composition_plot_df <- NULL
+stacked_plot <- NULL
+if (!is.null(tax_table(ps, errorIfNULL = FALSE))) {
+  tax <- as.data.frame(as(tax_table(ps), "matrix"), stringsAsFactors = FALSE)
+  rank_col <- if (composition_rank %in% colnames(tax)) composition_rank else if ("Genus" %in% colnames(tax)) "Genus" else colnames(tax)[ncol(tax)]
+  labels <- tax[match(colnames(rel), rownames(tax)), rank_col]
+  labels[is.na(labels) | labels == ""] <- colnames(rel)[is.na(labels) | labels == ""]
+  grouped <- rowsum(t(rel), group = labels)
+  composition_df <- t(grouped)
+  composition_df <- composition_df[, order(colSums(composition_df), decreasing = TRUE), drop = FALSE]
+  top_n <- min(10, ncol(composition_df))
+  keep_taxa <- colnames(composition_df)[seq_len(top_n)]
+  collapsed <- composition_df[, keep_taxa, drop = FALSE]
+  if (ncol(composition_df) > top_n) {
+    collapsed <- cbind(collapsed, Other = rowSums(composition_df[, setdiff(colnames(composition_df), keep_taxa), drop = FALSE]))
+  }
+  composition_plot_df <- as.data.frame(collapsed, stringsAsFactors = FALSE)
+  composition_plot_df$sample_id <- rownames(composition_plot_df)
+  composition_plot_df <- reshape(
+    composition_plot_df,
+    varying = setdiff(colnames(composition_plot_df), "sample_id"),
+    v.names = "abundance",
+    timevar = "taxon",
+    times = setdiff(colnames(composition_plot_df), "sample_id"),
+    direction = "long"
+  )
+  rownames(composition_plot_df) <- NULL
+  composition_plot_df$sample_id <- factor(composition_plot_df$sample_id, levels = plot_metrics$sample_id)
+}
+
+if (!is.null(composition_plot_df)) {
+  stacked_plot <- ggplot(composition_plot_df, aes(x = sample_id, y = abundance, fill = taxon)) +
+    geom_col(width = 0.9) +
+    labs(x = NULL, y = "Relative abundance", title = paste("Top", composition_rank, "composition by sample")) +
+    theme_minimal(base_size = 12) +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1))
 }
 ```
 
 <style>
-body { font-family: Georgia, "Times New Roman", serif; background: #f6f1e8; color: #1c2330; }
-h1, h2 { color: #173a63; }
-.lead { background: #fffdf9; border: 1px solid #d9cfbf; border-radius: 14px; padding: 18px; }
+body { font-family: Georgia, "Times New Roman", serif; background: #f4efe6; color: #1e2430; }
+h1, h2 { color: #183c63; }
+h3 { color: #254d75; }
+.lead { background: #fffdf9; border: 1px solid #d6cbb9; border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+.small-note { color: #596678; font-size: 0.95em; }
+.downloads a { margin-right: 14px; }
+table { width: 100%; }
 </style>
 
 ## Executive Summary
@@ -74,111 +169,177 @@ cat("</ul>")
 
 </div>
 
-## Dataset Snapshot
+## General QC
 
-```{r snapshot, echo=FALSE}
+```{r general-overview, echo=FALSE}
 snapshot <- data.frame(
-  metric = c("Samples", "Median depth", "Low-depth threshold", "Negative controls"),
-  value = c(
+  Metric = c(
+    "Samples in report",
+    "Median sequencing depth",
+    "Operational low-depth threshold",
+    "Negative controls detected",
+    "Sample filter",
+    "Dropped from phyloseq during matching",
+    "Dropped from metadata during matching"
+  ),
+  Value = c(
     nrow(metrics),
     round(stats::median(metrics$reads), 0),
     round(qc$low_depth_threshold, 0),
-    ifelse(length(qc$negative_controls) == 0, "none", paste(qc$negative_controls, collapse = ", "))
+    ifelse(length(qc$negative_controls) == 0, "none", paste(qc$negative_controls, collapse = ", ")),
+    ifelse(is.null(params$sample_filter_column), "none", paste(params$sample_filter_column, "=", params$sample_filter_values)),
+    ifelse(length(params$dropped_phyloseq) == 0, "none", paste(params$dropped_phyloseq, collapse = ", ")),
+    ifelse(length(params$dropped_metadata) == 0, "none", paste(params$dropped_metadata, collapse = ", "))
   ),
   stringsAsFactors = FALSE
 )
-kable(snapshot, col.names = c("Metric", "Value"))
+kable(snapshot)
 ```
 
-## Sample QC
-
-```{r depth-plot, echo=FALSE, fig.height=4.5}
-metrics$sample_id <- factor(metrics$sample_id, levels = metrics$sample_id[order(metrics$reads, decreasing = TRUE)])
-ggplot(metrics, aes(x = sample_id, y = reads, fill = reads < qc$low_depth_threshold)) +
+```{r general-depth-plot, echo=FALSE, fig.height=4.8}
+plot_metrics$sample_id <- factor(plot_metrics$sample_id, levels = plot_metrics$sample_id[order(plot_metrics$reads, decreasing = TRUE)])
+depth_plot <- ggplot(plot_metrics, aes(x = sample_id, y = reads, fill = reads < qc$low_depth_threshold)) +
   geom_col() +
   geom_hline(yintercept = qc$low_depth_threshold, linetype = 2, color = "#b42318") +
-  scale_fill_manual(values = c("FALSE" = "#1f5aa6", "TRUE" = "#c0392b")) +
+  scale_fill_manual(values = c("TRUE" = "#cf4c39", "FALSE" = "#1f5aa6")) +
   labs(x = NULL, y = "Reads", title = "Sequencing depth by sample") +
   theme_minimal(base_size = 12) +
   theme(axis.text.x = element_text(angle = 90, hjust = 1), legend.position = "none")
+
+depth_path <- save_plot_png(depth_plot, "general_depth.png")
+depth_plot
 ```
 
-```{r alpha-plot, echo=FALSE, fig.height=4.5}
-ggplot(metrics, aes(x = reads, y = richness)) +
-  geom_point(color = "#157a6e", size = 2.5) +
-  labs(x = "Reads", y = "Observed features", title = "Depth versus richness") +
-  theme_minimal(base_size = 12)
-```
+<div class="downloads small-note">
+`r plot_link(depth_path, "Download depth plot (PNG)")`
+</div>
 
-```{r metrics-table, echo=FALSE}
-metrics$low_depth_flag <- metrics$reads < qc$low_depth_threshold
-metrics$high_dominance_flag <- metrics$dominance >= 0.6
-kable(metrics)
-```
-
-## Dominant Taxa
-
-```{r taxa-plot, echo=FALSE, fig.height=4}
-if (!is.null(top_taxa) && nrow(top_taxa) > 0) {
-  ggplot(top_taxa, aes(x = reorder(taxon, relative_abundance), y = relative_abundance)) +
-    geom_col(fill = "#bf6c00") +
-    coord_flip() +
-    labs(x = NULL, y = "Relative abundance", title = "Top aggregated taxa") +
-    theme_minimal(base_size = 12)
-} else {
-  plot.new()
-  text(0.5, 0.5, "No taxonomy table available in the phyloseq object.")
-}
-```
-
-```{r taxa-table, echo=FALSE}
-if (!is.null(top_taxa) && nrow(top_taxa) > 0) {
-  kable(top_taxa)
-}
-```
-
-## General Patterns
-
-```{r ordination, echo=FALSE, fig.height=5}
-if (!is.null(ordination_df)) {
-  color_var <- if (!is.null(group_column) && group_column %in% colnames(ordination_df)) group_column else NULL
-  if (is.null(color_var) && !is.null(batch_column) && batch_column %in% colnames(ordination_df)) {
-    color_var <- batch_column
-  }
-
-  p <- ggplot(ordination_df, aes(x = Axis1, y = Axis2))
-  if (!is.null(color_var)) {
-    p <- p + geom_point(aes_string(color = color_var), size = 3)
-  } else {
-    p <- p + geom_point(color = "#1f5aa6", size = 3)
-  }
-  p + labs(title = "PCoA on Bray-Curtis distances") + theme_minimal(base_size = 12)
-} else {
-  plot.new()
-  text(0.5, 0.5, "Ordination requires at least 3 samples and 2 taxa.")
-}
-```
-
-## Alerts
-
-```{r alerts, echo=FALSE}
+```{r alerts-table, echo=FALSE}
 if (nrow(qc$alerts) == 0) {
-  kable(data.frame(severity = "info", message = "No critical alerts generated by the current heuristics."))
+  kable(data.frame(severity = "info", message = "No critical alerts were produced by the current rule set."))
 } else {
   kable(qc$alerts)
 }
 ```
 
-## Matching Log
+## Alpha Diversity
 
-```{r matching-log, echo=FALSE}
-matching_log <- data.frame(
-  source = c("Dropped from phyloseq", "Dropped from metadata"),
-  samples = c(
-    ifelse(length(params$dropped_phyloseq) == 0, "-", paste(params$dropped_phyloseq, collapse = ", ")),
-    ifelse(length(params$dropped_metadata) == 0, "-", paste(params$dropped_metadata, collapse = ", "))
-  ),
-  stringsAsFactors = FALSE
-)
-kable(matching_log)
+```{r alpha-setup, include=FALSE}
+alpha_var <- if (safe_col(plot_metrics, alpha_color_column)) alpha_color_column else NULL
+if (!is.null(alpha_var)) {
+  plot_metrics[[alpha_var]] <- as.factor(plot_metrics[[alpha_var]])
+}
+```
+
+```{r alpha-shannon-box, echo=FALSE, fig.height=4.8}
+if (!is.null(alpha_var)) {
+  alpha_levels <- levels(plot_metrics[[alpha_var]])
+  alpha_cols <- resolve_palette(palette_name, length(alpha_levels))
+  alpha_box <- ggplot(plot_metrics, aes_string(x = alpha_var, y = "shannon", fill = alpha_var)) +
+    geom_boxplot(alpha = 0.85, outlier.shape = NA) +
+    geom_jitter(width = 0.15, size = 2, alpha = 0.7) +
+    scale_fill_manual(values = alpha_cols) +
+    labs(x = alpha_var, y = "Shannon diversity", title = "Alpha diversity by selected metadata column") +
+    theme_minimal(base_size = 12) +
+    theme(legend.position = "none")
+  alpha_box_path <- save_plot_png(alpha_box, "alpha_shannon_by_group.png")
+  alpha_box
+} else {
+  plot.new()
+  text(0.5, 0.5, "Set --alpha-color-column or --group-column to plot alpha diversity by metadata group.")
+}
+```
+
+```{r alpha-depth-scatter, echo=FALSE, fig.height=4.8}
+alpha_scatter <- ggplot(plot_metrics, aes(x = reads, y = shannon))
+if (!is.null(alpha_var)) {
+  alpha_levels <- levels(plot_metrics[[alpha_var]])
+  alpha_cols <- resolve_palette(palette_name, length(alpha_levels))
+  alpha_scatter <- alpha_scatter +
+    geom_point(aes_string(color = alpha_var), size = 3, alpha = 0.85) +
+    scale_color_manual(values = alpha_cols)
+} else {
+  alpha_scatter <- alpha_scatter + geom_point(color = "#157a6e", size = 3, alpha = 0.85)
+}
+alpha_scatter <- alpha_scatter +
+  labs(x = "Reads", y = "Shannon diversity", title = "Depth versus Shannon diversity") +
+  theme_minimal(base_size = 12)
+alpha_scatter_path <- save_plot_png(alpha_scatter, "alpha_depth_vs_shannon.png")
+alpha_scatter
+```
+
+<div class="downloads small-note">
+`r if (exists("alpha_box_path")) plot_link(alpha_box_path, "Download alpha group plot (PNG)")` `r plot_link(alpha_scatter_path, "Download depth-vs-Shannon plot (PNG)")`
+</div>
+
+```{r alpha-table, echo=FALSE}
+kable(plot_metrics[, c("sample_id", "reads", "richness", "shannon", "dominance")])
+```
+
+## Beta Diversity
+
+```{r beta-ordination, echo=FALSE, fig.height=5.2}
+if (!is.null(ordination_df)) {
+  beta_var <- if (safe_col(ordination_df, beta_color_column)) beta_color_column else NULL
+  beta_plot <- ggplot(ordination_df, aes(x = Axis1, y = Axis2, text = sample_id))
+  if (!is.null(beta_var)) {
+    beta_levels <- unique(as.character(ordination_df[[beta_var]]))
+    beta_cols <- resolve_palette(palette_name, length(beta_levels))
+    beta_plot <- beta_plot +
+      geom_point(aes_string(color = beta_var, text = sprintf("paste('Sample:', sample_id, '<br>%s:', %s)", beta_var, beta_var)), size = 3.2, alpha = 0.9) +
+      scale_color_manual(values = setNames(beta_cols, beta_levels))
+  } else {
+    beta_plot <- beta_plot + geom_point(color = "#1f5aa6", size = 3.2, alpha = 0.9)
+  }
+  beta_plot <- beta_plot +
+    labs(title = "Bray-Curtis PCoA", x = "Axis 1", y = "Axis 2") +
+    theme_minimal(base_size = 12)
+  beta_path <- save_plot_png(beta_plot, "beta_pcoa.png")
+  ggplotly(beta_plot, tooltip = c("text", beta_var))
+} else {
+  plot.new()
+  text(0.5, 0.5, "Beta diversity ordination requires at least 3 samples and 2 taxa.")
+}
+```
+
+<div class="downloads small-note">
+`r if (exists("beta_path")) plot_link(beta_path, "Download beta ordination plot (PNG)")`
+</div>
+
+```{r beta-note, results='asis', echo=FALSE}
+cat("<p class='small-note'>Legend entries can be toggled interactively in the beta diversity panel. Use <code>--beta-color-column</code> to choose which metadata field structures the ordination.</p>")
+```
+
+## Composition
+
+```{r composition-plot, echo=FALSE, fig.height=5.6}
+if (!is.null(stacked_plot)) {
+  comp_path <- save_plot_png(stacked_plot, "composition_stacked_bar.png", width = 12, height = 5.6)
+  stacked_plot
+} else {
+  plot.new()
+  text(0.5, 0.5, "No taxonomy table is available in the phyloseq object.")
+}
+```
+
+<div class="downloads small-note">
+`r if (exists("comp_path")) plot_link(comp_path, "Download composition plot (PNG)")`
+</div>
+
+```{r top-taxa-table, echo=FALSE}
+if (!is.null(top_taxa) && nrow(top_taxa) > 0) {
+  kable(top_taxa, col.names = c(paste("Top", composition_rank), "Aggregated relative abundance"))
+}
+```
+
+## Sample Selection And Metadata
+
+```{r metadata-preview, echo=FALSE}
+preview_cols <- unique(c("sample_id", alpha_color_column, beta_color_column, composition_color_column, batch_column))
+preview_cols <- preview_cols[!is.na(preview_cols) & preview_cols != "" & preview_cols %in% colnames(plot_metrics)]
+kable(plot_metrics[, preview_cols, drop = FALSE])
+```
+
+```{r metadata-note, results='asis', echo=FALSE}
+cat("<p class='small-note'>Samples can be preselected at report generation time with <code>--sample-filter-column</code> and <code>--sample-filter-values</code>. This keeps the HTML portable while still letting you generate focused reports for subsets such as a station, habitat, batch, or control class.</p>")
 ```

@@ -16,4 +16,8 @@ Imports:
     utils,
     vegan
 Suggests:
+    ape,
+    biomformat,
+    qiime2R,
+    readr,
     testthat
