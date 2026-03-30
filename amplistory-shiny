@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export AMPLISTORY_ROOT="$SCRIPT_DIR"
+
+Rscript -e '
+script_dir <- Sys.getenv("AMPLISTORY_ROOT")
+options(amplistory_root = script_dir)
+r_files <- sort(list.files(file.path(script_dir, "R"), pattern = "[.][Rr]$", full.names = TRUE))
+for (path in r_files) {
+  source(path, chdir = FALSE)
+}
+run_amplistory_cli_app(commandArgs(trailingOnly = TRUE))
+' --args "$@"

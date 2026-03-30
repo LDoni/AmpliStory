@@ -33,6 +33,8 @@ AmpliStory now supports two frontends on top of the same analysis core:
 
 ## Shiny usage
 
+From R:
+
 ```r
 app <- create_amplistory_app(
   phyloseq_path = "object.rds",
@@ -50,6 +52,18 @@ run_amplistory_app(
   metadata_path = "metadata.tsv",
   batch_column = "batch"
 )
+```
+
+From the shell:
+
+```bash
+./amplistory-shiny --phyloseq object.rds --batch-column batch
+```
+
+Real local example:
+
+```bash
+./amplistory-shiny --phyloseq /home/userbio/Sea4Blue/phyloseq_obj_ALL.rds --batch-column sequencing --negative-column DNA
 ```
 
 ## Current status
