@@ -11,13 +11,16 @@ Imports:
     ggplot2,
     knitr,
     phyloseq,
+    plotly,
+    RColorBrewer,
     rmarkdown,
     stats,
     utils,
-    vegan
+    vegan,
+    viridisLite
 Suggests:
     ape,
     biomformat,
     qiime2R,
-    readr,
+    shiny,
     testthat

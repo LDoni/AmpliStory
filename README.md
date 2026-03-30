@@ -15,11 +15,12 @@ Take a processed community dataset plus sample metadata and produce a readable H
 
 Internally, every importer is normalized to a `phyloseq` object before QC and report rendering.
 
-## Current package layout
+## Outputs
 
-- `R/`: core functions for I/O, harmonization, importers, QC, report generation, and CLI parsing
-- `inst/rmarkdown/templates/amplistory/`: report template used to render the HTML report
-- `amplistory`: CLI wrapper for local use before package installation
+AmpliStory now supports two frontends on top of the same analysis core:
+
+- a portable HTML report for sharing and archiving
+- a Shiny app for interactive exploration, filtering, and plot downloads
 
 ## Current CLI
 
@@ -30,19 +31,41 @@ Internally, every importer is normalized to a `phyloseq` object before QC and re
 ./amplistory --input-type mothur --feature-table table.shared --taxonomy consensus.taxonomy --metadata metadata.tsv --output amplistory_report.html
 ```
 
-## Status
+## Shiny usage
 
-This repository currently contains a working package skeleton with:
+```r
+app <- create_amplistory_app(
+  phyloseq_path = "object.rds",
+  metadata_path = "metadata.tsv",
+  batch_column = "batch"
+)
+shiny::runApp(app)
+```
+
+or directly:
+
+```r
+run_amplistory_app(
+  phyloseq_path = "object.rds",
+  metadata_path = "metadata.tsv",
+  batch_column = "batch"
+)
+```
+
+## Current status
+
+This repository currently contains:
 
 - importer dispatch for `phyloseq`, `QIIME2`, `BIOM`, and `mothur`
 - metadata and sample matching
 - sample-level QC metrics
 - narrative heuristics for low depth, dominance, outliers, negative controls, and simple batch warnings
-- HTML report template with core plots and tables
+- HTML report template with metadata-driven plotting and downloadable PNGs
+- a Shiny frontend with sample selection, metadata-driven coloring, taxonomic-rank switching, and plot downloads
 
 ## Next steps
 
-1. Add an example dataset and end-to-end tests for each importer.
+1. Add example datasets and end-to-end tests.
 2. Strengthen batch-effect detection beyond library-size shifts.
-3. Add stacked barplots at configurable taxonomic ranks.
+3. Add richer compositional summaries and differential views.
 4. Add installation instructions for optional importer dependencies like `qiime2R`.
